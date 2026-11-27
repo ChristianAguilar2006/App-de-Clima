@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using Newtonsoft.Json;
 
 namespace CLIMASISTEMA.Models
@@ -20,14 +22,30 @@ namespace CLIMASISTEMA.Models
         [JsonProperty("country")]
         public string Pais { get; set; }
 
+        [JsonProperty("country_code")]
+        public string CodigoPais { get; set; }
+
         [JsonProperty("admin1")]
         public string Region { get; set; }
+
+        [JsonProperty("admin2")]
+        public string Distrito { get; set; }
 
         [JsonProperty("latitude")]
         public double Latitud { get; set; }
 
         [JsonProperty("longitude")]
         public double Longitud { get; set; }
+
+        [JsonIgnore]
+        public string Etiqueta
+        {
+            get
+            {
+                return string.Join(", ", new[] { Nombre, Distrito, Region }
+                    .Where(texto => !string.IsNullOrWhiteSpace(texto)).Distinct());
+            }
+        }
     }
 
     public class RespuestaClima
@@ -68,6 +86,8 @@ namespace CLIMASISTEMA.Models
 
     public class ClimaViewModel
     {
+        public string Pais { get; set; }
+        public IEnumerable<RegionInfo> Paises { get; set; }
         public string Busqueda { get; set; }
         public List<Ciudad> Ciudades { get; set; } = new List<Ciudad>();
         public Ciudad CiudadSeleccionada { get; set; }

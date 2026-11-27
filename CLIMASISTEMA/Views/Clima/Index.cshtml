@@ -1,0 +1,195 @@
+@model CLIMASISTEMA.Models.ClimaViewModel
+@using System.Linq
+
+@functions {
+    private static string ConUnidad(double? valor, string unidad)
+    {
+        return valor.HasValue ? valor.Value.ToString("0.#") + " " + unidad : "Sin dato";
+    }
+}
+
+@{
+    ViewBag.Title = "Clima";
+    var url = Url.Action("Index", "Clima");
+    var actual = Model.Clima?.Actual;
+    var diario = Model.Clima?.Diario;
+}
+
+<div class="col-lg-10 mx-auto py-3">
+    <h1 class="h3 mb-3">Consulta del clima</h1>
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <form id="form-clima" method="get" action="@url" class="row g-3 align-items-end">
+                <div class="col-md-4">
+                    <label for="pais" class="form-label">Pais</label>
+                    <select id="pais" name="pais" class="form-select" required>
+                        <option value="">Selecciona un pais</option>
+                        @foreach (var pais in Model.Paises)
+                        {
+                            <option value="@pais.TwoLetterISORegionName" selected="@(Model.Pais == pais.TwoLetterISORegionName)">
+                                @pais.DisplayName
+                            </option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <label for="ciudad" class="form-label">Ciudad</label>
+                    <input id="ciudad" name="q" type="text" class="form-control"
+                           value="@Model.Busqueda" placeholder="Ej. Quito" list="sugerencias-ciudad"
+                           data-url="@Url.Action("Ciudades", "Clima")" autocomplete="off" required />
+                    <datalist id="sugerencias-ciudad">
+                        @foreach (var ciudad in Model.Ciudades)
+                        {
+                            <option value="@ciudad.Etiqueta" data-id="@ciudad.Id"></option>
+                        }
+                        @if (Model.CiudadSeleccionada != null && !Model.Ciudades.Any(c => c.Id == Model.CiudadSeleccionada.Id))
+                        {
+                            <option value="@Model.CiudadSeleccionada.Etiqueta" data-id="@Model.CiudadSeleccionada.Id"></option>
+                        }
+                    </datalist>
+                    <input type="hidden" id="ciudad-id" name="id" />
+                </div>
+                <div class="col-md-auto">
+                    <button class="btn btn-primary" type="submit">Ver clima</button>
+                </div>
+                <div id="estado-ciudades" class="small text-muted" role="status" hidden></div>
+            </form>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.Error))
+    {
+        <div class="alert alert-warning" role="alert">@Model.Error</div>
+    }
+
+    @if (actual != null && Model.CiudadSeleccionada != null)
+    {
+        <section class="card mb-3">
+            <div class="card-body">
+                <h2 class="h5">Clima actual en @Model.CiudadSeleccionada.Nombre</h2>
+                <dl class="row g-2 mb-0">
+                    <div class="col-sm-4">
+                        <dt class="small text-muted">Temperatura</dt>
+                        <dd class="fs-5 mb-0">@ConUnidad(actual.Temperatura, "C")</dd>
+                    </div>
+                    <div class="col-sm-4">
+                        <dt class="small text-muted">Humedad</dt>
+                        <dd class="fs-5 mb-0">@ConUnidad(actual.Humedad, "%")</dd>
+                    </div>
+                    <div class="col-sm-4">
+                        <dt class="small text-muted">Viento</dt>
+                        <dd class="fs-5 mb-0">@ConUnidad(actual.VelocidadViento, "km/h")</dd>
+                    </div>
+                </dl>
+            </div>
+        </section>
+    }
+
+    @if (diario?.Fechas != null && diario.Fechas.Count > 0)
+    {
+        <section class="card mb-3">
+            <div class="card-body">
+                <h2 class="h5">Pronostico de cinco dias</h2>
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th scope="col">Fecha</th>
+                                <th scope="col">Minima</th>
+                                <th scope="col">Maxima</th>
+                                <th scope="col">Prob. max. de precipitacion</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (int i = 0; i < diario.Fechas.Count; i++)
+                            {
+                                <tr>
+                                    <th scope="row">@diario.Fechas[i]</th>
+                                    <td>@ConUnidad(diario.TemperaturasMinimas?.ElementAtOrDefault(i), "°C")</td>
+                                    <td>@ConUnidad(diario.TemperaturasMaximas?.ElementAtOrDefault(i), "°C")</td>
+                                    <td>@ConUnidad(diario.ProbabilidadesPrecipitacion?.ElementAtOrDefault(i), "%")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    }
+</div>
+
+@section scripts {
+    <script>
+        (() => {
+            const formulario = document.getElementById('form-clima');
+            const pais = document.getElementById('pais');
+            const ciudad = document.getElementById('ciudad');
+            const sugerencias = document.getElementById('sugerencias-ciudad');
+            const ciudadId = document.getElementById('ciudad-id');
+            const estado = document.getElementById('estado-ciudades');
+            let espera;
+            let solicitud;
+
+            ciudad.disabled = !pais.value;
+
+            function mostrarEstado(texto) {
+                estado.textContent = texto;
+                estado.hidden = !texto;
+            }
+
+            function opcionElegida() {
+                return Array.from(sugerencias.options).find(opcion => opcion.value === ciudad.value);
+            }
+
+            function cancelarBusqueda() {
+                clearTimeout(espera);
+                if (solicitud) solicitud.abort();
+                mostrarEstado('');
+            }
+
+            pais.addEventListener('change', () => {
+                cancelarBusqueda();
+                ciudad.value = '';
+                ciudad.disabled = !pais.value;
+                sugerencias.replaceChildren();
+            });
+
+            ciudad.addEventListener('input', () => {
+                cancelarBusqueda();
+                if (opcionElegida()) return;
+
+                const q = ciudad.value.trim();
+                sugerencias.replaceChildren();
+                if (q.length < 2) return;
+
+                espera = setTimeout(async () => {
+                    const consulta = new AbortController();
+                    solicitud = consulta;
+                    const parametros = new URLSearchParams({ pais: pais.value, q });
+                    try {
+                        const respuesta = await fetch(ciudad.dataset.url + '?' + parametros, { signal: consulta.signal });
+                        if (!respuesta.ok) throw new Error('Consulta fallida');
+
+                        const ciudades = await respuesta.json();
+                        if (consulta.signal.aborted) return;
+                        ciudades.forEach(resultado => {
+                            const opcion = document.createElement('option');
+                            opcion.value = resultado.Etiqueta;
+                            opcion.dataset.id = resultado.Id;
+                            sugerencias.append(opcion);
+                        });
+                        if (!ciudades.length) mostrarEstado('No se encontraron ciudades en el pais.');
+                    } catch (error) {
+                        if (!consulta.signal.aborted) mostrarEstado('No se pudieron cargar las ciudades.');
+                    }
+                }, 300);
+            });
+
+            formulario.addEventListener('submit', () => {
+                const opcion = opcionElegida();
+                ciudadId.value = opcion ? opcion.dataset.id : '';
+            });
+        })();
+    </script>
+}
